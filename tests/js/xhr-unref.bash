@@ -15,11 +15,12 @@ panic()
 }
 
 tmpdir="$(mktemp -d)"
-trap 'kill ${serverPid} 2>/dev/null; rm -rf "${tmpdir}"' EXIT
+trap 'kill ${serverPid} 2>/dev/null; wait ${serverPid} 2>/dev/null; rm -rf "${tmpdir}"' EXIT
 
 # A server that answers each request after 5 seconds
 python3 -c '
-import http.server, socket, time
+import http.server, signal, socket, sys, time
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 # HTTPServer.server_bind() calls socket.getfqdn(), which has a bug that stalls ~35s on macOS 15 GitHub Actions runners (https://github.com/actions/runner-images/issues/14409),
 # and exceeds our 30s timeout for peter-jr.
 socket.getfqdn = lambda name="": name
