@@ -19,7 +19,10 @@ trap 'kill ${serverPid} 2>/dev/null; rm -rf "${tmpdir}"' EXIT
 
 # A server that answers each request after 5 seconds
 python3 -c '
-import http.server, sys, time
+import http.server, socket, time
+# HTTPServer.server_bind() calls socket.getfqdn(), which has a bug that stalls ~35s on macOS 15 GitHub Actions runners (https://github.com/actions/runner-images/issues/14409),
+# and exceeds our 30s timeout for peter-jr.
+socket.getfqdn = lambda name="": name
 class Slow(http.server.BaseHTTPRequestHandler):
   def do_GET(self):
     time.sleep(5)
