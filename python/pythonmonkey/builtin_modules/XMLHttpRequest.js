@@ -12,7 +12,7 @@
 const { EventTarget, Event } = require('event-target');
 const { DOMException } = require('dom-exception');
 const { URL, URLSearchParams } = require('url');
-const { request, requestUnref, decodeStr } = require('XMLHttpRequest-internal');
+const { requestStart, requestRef, requestUnref, decodeStr } = require('XMLHttpRequest-internal');
 const debug = globalThis.python.eval('__import__("pythonmonkey").bootstrap.require')('debug');
 
 /**
@@ -427,32 +427,44 @@ class XMLHttpRequest extends XMLHttpRequestEventTarget
       () => (this.#response = null /* network error */), // onNetworkError
       this.#debug.bind(this),
     ];
-    if (this.#unrefFlag)
-      requestUnref(...requestArgs, (e) => this.#handleErrors(e));
-    else
-      request(...requestArgs).catch((e) => this.#handleErrors(e));
+    this.#requestId = requestStart(...requestArgs, (e) => this.#handleErrors(e));
+    if (!this.#unrefFlag)
+      requestRef(this.#requestId);
   }
 
   /**
-   * Non-standard, like Node.js's socket.unref(): requests sent after this call do not keep the
-   * program running (pm.wait() and pmjs do not wait for them).
+   * Non-standard, like Node.js's socket.unref(): this XMLHttpRequest's request, whether in flight
+   * or sent later, does not keep the program running (pm.wait() and pmjs do not wait for it).
    * @returns {XMLHttpRequest} this
    */
   unref()
   {
     this.#unrefFlag = true;
+    if (this.#requestId !== null)
+      requestUnref(this.#requestId);
     return this;
   }
 
   /**
-   * Non-standard, undoes unref(): requests sent after this call keep the program running until
-   * they complete.
+   * Non-standard, like Node.js's socket.ref(): undoes unref(), so this XMLHttpRequest's request,
+   * whether in flight or sent later, keeps the program running until it completes.
    * @returns {XMLHttpRequest} this
    */
   ref()
   {
     this.#unrefFlag = false;
+    if (this.#requestId !== null)
+      requestRef(this.#requestId);
     return this;
+  }
+
+  /**
+   * Non-standard, like Node.js's timeout.hasRef()
+   * @returns {boolean} false after unref() until ref() is called
+   */
+  hasRef()
+  {
+    return !this.#unrefFlag;
   }
 
   /**
@@ -701,6 +713,7 @@ class XMLHttpRequest extends XMLHttpRequestEventTarget
   #state = XMLHttpRequest.UNSENT; // One of unsent, opened, headers received, loading, and done; initially unsent.
   #sendFlag = false; // A flag, initially unset.
   #unrefFlag = false; // Non-standard: set by unref(), requests are not waited for
+  #requestId = null; // Non-standard: the id of the latest request, from requestStart()
   #crossOriginCredentials = false; // A boolean, initially false.
   /** @type {Method} */
   #requestMethod = null;

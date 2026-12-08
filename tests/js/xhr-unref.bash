@@ -2,7 +2,8 @@
 #
 # @file         xhr-unref.bash
 #               A program whose only pending work is an unref()'d XMLHttpRequest exits without
-#               waiting for the response; a ref()'d one is waited for.
+#               waiting for the response; a ref()'d one is waited for. unref() and ref() work before
+#               send() and while the request is in flight, like a Node.js socket's.
 # @author       Wes Garland, wes@distributive.network
 # @date         Nov 2026
 #
@@ -17,7 +18,7 @@ panic()
 tmpdir="$(mktemp -d)"
 trap 'kill ${serverPid} 2>/dev/null; wait ${serverPid} 2>/dev/null; rm -rf "${tmpdir}"' EXIT
 
-# A server that answers each request after 5 seconds
+# A server that answers each request after 5 seconds, several at once
 python3 -c '
 import http.server, signal, socket, sys, time
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
@@ -27,9 +28,12 @@ socket.getfqdn = lambda name="": name
 class Slow(http.server.BaseHTTPRequestHandler):
   def do_GET(self):
     time.sleep(5)
-    self.send_response(200); self.end_headers(); self.wfile.write(b"late")
+    try:
+      self.send_response(200); self.end_headers(); self.wfile.write(b"late")
+    except BrokenPipeError:
+      pass  # an unref request whose program exited without waiting for the response
   def log_message(self, *args): pass
-server = http.server.HTTPServer(("127.0.0.1", 0), Slow)
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slow)
 print(server.server_address[1], flush=True)
 server.serve_forever()
 ' > "${tmpdir}/port" &
@@ -37,18 +41,36 @@ serverPid=$!
 while [ ! -s "${tmpdir}/port" ]; do sleep 0.1; done
 port="$(cat "${tmpdir}/port")"
 
-cat > "${tmpdir}/unref.js" <<EOF
+# Run a program that sends one request with the statement $1; sets output and elapsed (seconds)
+runRequest()
+{
+  cat > "${tmpdir}/request.js" <<EOF
 const xhr = new XMLHttpRequest();
 xhr.open('GET', 'http://127.0.0.1:${port}/');
 xhr.onload = () => console.log('response', xhr.responseText);
-xhr.unref().send();
+$1
 EOF
-start=$(date +%s)
-output="$("${PMJS:-pmjs}" "${tmpdir}/unref.js" 2>&1)" || panic "unref program failed: ${output}"
-[ $(( $(date +%s) - start )) -lt 4 ] || panic "the unref()'d request was waited for"
-echo "${output}" | grep -q response && panic "the unref()'d request's response arrived: ${output}"
+  local start=$(date +%s)
+  output="$("${PMJS:-pmjs}" "${tmpdir}/request.js" 2>&1)" || panic "$1: program failed: ${output}"
+  elapsed=$(( $(date +%s) - start ))
+}
 
-sed -e 's/xhr.unref().send()/xhr.unref().ref().send()/' "${tmpdir}/unref.js" > "${tmpdir}/ref.js"
-output="$("${PMJS:-pmjs}" "${tmpdir}/ref.js" 2>&1)" || panic "ref program failed: ${output}"
-echo "${output}" | grep -q 'response late' || panic "the ref()'d request was not waited for: ${output}"
+expectNotWaited()
+{
+  runRequest "$1"
+  [ ${elapsed} -lt 4 ] || panic "$1: the request was waited for"
+  echo "${output}" | grep -q response && panic "$1: the response arrived: ${output}"
+}
+
+expectWaited()
+{
+  runRequest "$1"
+  echo "${output}" | grep -q 'response late' || panic "$1: the request was not waited for: ${output}"
+}
+
+expectNotWaited 'xhr.unref().send();'
+expectNotWaited 'xhr.send(); xhr.unref();'
+expectNotWaited 'xhr.send(); setTimeout(() => xhr.unref(), 1000);'
+expectWaited    'xhr.unref().ref().send();'
+expectWaited    'xhr.unref().send(); xhr.ref();'
 echo PASS
