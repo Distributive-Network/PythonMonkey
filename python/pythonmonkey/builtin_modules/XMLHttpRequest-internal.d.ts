@@ -72,6 +72,11 @@ export declare function requestRef(requestId: number): Promise<void> | null;
 export declare function requestUnref(requestId: number): void;
 
 /**
+ * Cancel the request, whether or not its response has started.
+ */
+export declare function requestAbort(requestId: number): void;
+
+/**
  * Decode data using the codec registered for encoding.
  */
 export declare function decodeStr(data: Uint8Array, encoding?: string): string;

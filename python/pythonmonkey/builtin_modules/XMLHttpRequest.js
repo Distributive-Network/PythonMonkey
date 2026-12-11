@@ -12,7 +12,7 @@
 const { EventTarget, Event } = require('event-target');
 const { DOMException } = require('dom-exception');
 const { URL, URLSearchParams } = require('url');
-const { requestStart, requestRef, requestUnref, decodeStr } = require('XMLHttpRequest-internal');
+const { requestStart, requestRef, requestUnref, requestAbort, decodeStr } = require('XMLHttpRequest-internal');
 const debug = globalThis.python.eval('__import__("pythonmonkey").bootstrap.require')('debug');
 
 /**
@@ -531,6 +531,8 @@ class XMLHttpRequest extends XMLHttpRequestEventTarget
   {
     if (this.#response)
       this.#response.abort(); // step 1
+    if (this.#requestId !== null)
+      requestAbort(this.#requestId);
 
     if (
       (this.#state === XMLHttpRequest.OPENED && this.#sendFlag)

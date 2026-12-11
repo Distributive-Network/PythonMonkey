@@ -196,9 +196,20 @@ def requestUnref(requestId: int):
     pending.keepalive = None
 
 
+def requestAbort(requestId: int):
+  """
+  Cancel the request, whether or not its response has started; a no-op when it has completed. Its
+  completion then stops it keeping the program running.
+  """
+  pending = pendingRequests.get(requestId)
+  if pending is not None:
+    pending.task.cancel()
+
+
 # Module exports
 exports['request'] = request  # type: ignore
 exports['requestStart'] = requestStart  # type: ignore
 exports['requestRef'] = requestRef  # type: ignore
 exports['requestUnref'] = requestUnref  # type: ignore
+exports['requestAbort'] = requestAbort  # type: ignore
 exports['decodeStr'] = decodeStr  # type: ignore
