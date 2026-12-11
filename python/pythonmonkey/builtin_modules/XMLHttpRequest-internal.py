@@ -135,6 +135,70 @@ def decodeStr(data: bytes, encoding='utf-8'):  # XXX: Remove this once we get pr
   return str(data, encoding=encoding)
 
 
+class PendingRequest:
+  """
+  A request started by requestStart(): its asyncio task, and the future that keeps the program
+  running while the request is ref'd (None while it is unref'd).
+  """
+
+  def __init__(self, task: asyncio.Task):
+    self.task = task  # asyncio keeps only weak references to tasks
+    self.keepalive: Union[asyncio.Future, None] = None
+
+
+pendingRequests: dict = {}
+nextRequestId = 0
+
+
+def requestStart(*args) -> int:
+  """
+  Run `request()` as an asyncio task, which pm.wait() and pmjs do not wait for until requestRef() is
+  called. The last argument is a callback for the exception the request raises, if any; the others
+  are `request()`'s arguments.
+  @returns the request's id, for requestRef() and requestUnref()
+  """
+  global nextRequestId
+  *requestArgs, onError = args
+  requestId = nextRequestId
+  nextRequestId += 1
+  task = asyncio.get_running_loop().create_task(request(*requestArgs))
+  pendingRequests[requestId] = PendingRequest(task)
+
+  def done(task):
+    requestUnref(requestId)
+    del pendingRequests[requestId]
+    if not task.cancelled() and task.exception() is not None:
+      onError(task.exception())
+  task.add_done_callback(done)
+  return requestId
+
+
+def requestRef(requestId: int) -> Union[asyncio.Future, None]:
+  """
+  Keep the program running until the request completes or requestUnref() is called.
+  @returns a future the caller hands to JavaScript, which counts the resulting Promise as pending
+           work until the future resolves; None when the request is already ref'd or has completed
+  """
+  pending = pendingRequests.get(requestId)
+  if pending is None or pending.keepalive is not None:
+    return None
+  pending.keepalive = asyncio.get_running_loop().create_future()
+  return pending.keepalive
+
+
+def requestUnref(requestId: int):
+  """
+  Stop the request from keeping the program running; a no-op when it is not ref'd or has completed.
+  """
+  pending = pendingRequests.get(requestId)
+  if pending is not None and pending.keepalive is not None:
+    pending.keepalive.set_result(None)
+    pending.keepalive = None
+
+
 # Module exports
 exports['request'] = request  # type: ignore
+exports['requestStart'] = requestStart  # type: ignore
+exports['requestRef'] = requestRef  # type: ignore
+exports['requestUnref'] = requestUnref  # type: ignore
 exports['decodeStr'] = decodeStr  # type: ignore

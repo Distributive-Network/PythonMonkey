@@ -52,6 +52,26 @@ export declare function request(
 ): Promise<void>;
 
 /**
+ * Start `request()` without keeping the program running; `requestRef()` makes it do so.
+ * Takes `request()`'s arguments followed by a callback for the error the request throws, if any.
+ * @returns the request's id
+ */
+export declare function requestStart(
+  ...args: [...Parameters<typeof request>, (err: Error) => void]
+): number;
+
+/**
+ * Keep the program running until the request completes or `requestUnref()` is called.
+ * @returns a Promise that is pending work until then; null if the request is already ref'd or done
+ */
+export declare function requestRef(requestId: number): Promise<void> | null;
+
+/**
+ * Stop the request from keeping the program running.
+ */
+export declare function requestUnref(requestId: number): void;
+
+/**
  * Decode data using the codec registered for encoding.
  */
 export declare function decodeStr(data: Uint8Array, encoding?: string): string;
