@@ -165,10 +165,10 @@ def requestStart(*args) -> int:
   pendingRequests[requestId] = PendingRequest(task)
 
   def done(task):
-    if not task.cancelled() and task.exception() is not None:
-      onError(task.exception())
     requestUnref(requestId)
     del pendingRequests[requestId]
+    if not task.cancelled() and task.exception() is not None:
+      onError(task.exception())
   task.add_done_callback(done)
   return requestId
 
